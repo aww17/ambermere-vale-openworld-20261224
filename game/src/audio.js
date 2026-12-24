@@ -2,6 +2,7 @@
 // Nothing loads, nothing is sampled; M mutes.
 
 let ctx = null;
+let master = null;
 let muted = false;
 
 export function toggleMute() {
@@ -11,8 +12,18 @@ export function toggleMute() {
 
 function ensure() {
   if (!ctx) {
-    try { ctx = new (window.AudioContext || window.webkitAudioContext)(); }
-    catch { ctx = null; }
+    try {
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      // One warm master chain for every voice: gentle lowpass into a
+      // modest master gain, so stacked chimes never clip or turn harsh.
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 5200;
+      master = ctx.createGain();
+      master.gain.value = 0.85;
+      lp.connect(master).connect(ctx.destination);
+      master = lp;
+    } catch { ctx = null; master = null; }
   }
   if (ctx && ctx.state === 'suspended') ctx.resume();
   return ctx;
@@ -31,7 +42,7 @@ function tone(freq, dur, type = 'sine', gain = 0.12, when = 0, slide = 0) {
   g.gain.setValueAtTime(0, t);
   g.gain.linearRampToValueAtTime(gain, t + 0.015);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  osc.connect(g).connect(ac.destination);
+  osc.connect(g).connect(master || ac.destination);
   osc.start(t); osc.stop(t + dur + 0.05);
 }
 
